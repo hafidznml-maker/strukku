@@ -384,39 +384,21 @@ Aturan PENTING:
   }
 
   async function scanReceipt(base64Image, mimeType, settings = {}, proxyStatus = null) {
-    const aiMode = settings.aiMode || 'auto';
-    const hasPersonalKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
-    const proxyAvailable = Boolean(proxyStatus && proxyStatus.available);
-
-    const shouldUseProxy =
-      aiMode === 'proxy' ||
-      (aiMode === 'auto' && !hasPersonalKey && proxyAvailable);
-
-    if (shouldUseProxy) {
-      return scanReceiptViaProxy(base64Image, mimeType, {
+    // Always prioritize the managed server proxy so users never need an API key
+    try {
+      return await scanReceiptViaProxy(base64Image, mimeType, {
         proxyUrl: settings.proxyUrl,
         accessCode: settings.proxyAccessCode,
         model: settings.geminiModel || 'auto'
       });
-    }
-
-    if (hasPersonalKey) {
-      return scanReceiptWithGemini(base64Image, mimeType, settings.geminiApiKey, settings.geminiModel || 'auto');
-    }
-
-    // Last chance: if auto mode and status wasn't checked yet, try proxy once
-    if (aiMode === 'auto' && (!proxyStatus || !proxyStatus.checked)) {
-      const liveStatus = await checkProxyStatus(settings.proxyUrl);
-      if (liveStatus.available) {
-        return scanReceiptViaProxy(base64Image, mimeType, {
-          proxyUrl: settings.proxyUrl,
-          accessCode: settings.proxyAccessCode,
-          model: settings.geminiModel || 'auto'
-        });
+    } catch (proxyErr) {
+      // Fallback only if a personal key was previously saved locally
+      const hasPersonalKey = Boolean(settings.geminiApiKey && settings.geminiApiKey.trim());
+      if (hasPersonalKey) {
+        return scanReceiptWithGemini(base64Image, mimeType, settings.geminiApiKey, settings.geminiModel || 'auto');
       }
+      throw proxyErr;
     }
-
-    throw new Error('NO_API_KEY');
   }
 
   // Generate a crisp thermal receipt canvas image for Demo Scan mode

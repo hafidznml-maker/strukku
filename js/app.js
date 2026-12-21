@@ -239,15 +239,6 @@
           <button id="btnClearDemo" class="banner-btn">Mulai Kosong</button>
         </div>` : ''}
 
-      ${!isAiReady() ? `
-        <div class="info-banner ai-banner">
-          <div>
-            <strong>Aktifkan Gemini AI Vision</strong>
-            <span>Masukkan API Key untuk scan foto struk asli secara otomatis.</span>
-          </div>
-          <button id="btnGoApiSetting" class="banner-btn">Atur Key</button>
-        </div>` : ''}
-
       <!-- Quick Actions -->
       <section class="quick-grid">
         <button class="quick-btn" data-action="scan">
@@ -639,71 +630,25 @@
 
   function renderSettingsView() {
     const balances = DB.computeWalletBalances(state);
-    const aiMode = state.settings.aiMode || 'auto';
-    const usingProxy = willUseProxy();
-    const badgeLabel = usingProxy
-      ? 'Server AI Aktif'
-      : state.settings.geminiApiKey
-        ? 'Key Pribadi Aktif'
-        : 'Belum Diatur';
+    const aiReady = proxyStatus.available || !proxyStatus.checked;
+    const quotaText = proxyStatus.dailyLimit
+      ? `Kuota harian otomatis: <b>${proxyStatus.dailyLimit}x scan/hari</b> per perangkat.`
+      : 'Didukung server AI terkelola yang selalu aktif otomatis.';
 
     return `
-      <!-- Gemini AI Vision Config -->
+      <!-- AI Scan Status (Managed Automatically — No API Key Needed) -->
       <section class="card">
         <div class="section-head">
-          <span class="section-title">Gemini AI Vision (Scan Struk)</span>
-          <span class="tx-badge">${badgeLabel}</span>
+          <span class="section-title">Scan Struk AI</span>
+          <span class="tx-badge">${aiReady ? '✓ Aktif Otomatis' : 'Offline'}</span>
         </div>
-
-        ${proxyStatus.available ? `
-          <div class="ai-status-box">
-            <strong>✓ Server AI Siap Pakai (Tanpa API Key)</strong><br/>
-            Pengguna bisa langsung foto &amp; scan struk tanpa perlu membuat API Key sendiri.${proxyStatus.dailyLimit ? ` Kuota gratis server: <b>${proxyStatus.dailyLimit}x/hari</b>.` : ''}
-          </div>` : ''}
-
-        <div class="form-group">
-          <label class="form-label" for="selectAiMode">Mode Koneksi AI</label>
-          <select id="selectAiMode" class="form-select">
-            <option value="auto" ${aiMode === 'auto' ? 'selected' : ''}>Otomatis (Server AI jika tersedia / Key Pribadi)</option>
-            <option value="proxy" ${aiMode === 'proxy' ? 'selected' : ''}>Server AI StrukKu (Tanpa API Key)</option>
-            <option value="direct" ${aiMode === 'direct' ? 'selected' : ''}>API Key Pribadi (Google AI Studio)</option>
-          </select>
-        </div>
-
-        ${(aiMode === 'proxy' || (aiMode === 'auto' && proxyStatus.available)) ? `
-          <div class="form-group">
-            <label class="form-label" for="inputProxyUrl">URL Server Proxy AI (Opsional)</label>
-            <input id="inputProxyUrl" type="url" class="form-input" placeholder="${esc(Gemini.getEffectiveProxyUrl())}" value="${esc(state.settings.proxyUrl || '')}" />
-          </div>
-          ${(proxyStatus.requireAccessCode || state.settings.proxyAccessCode || aiMode === 'proxy') ? `
-            <div class="form-group">
-              <label class="form-label" for="inputProxyAccessCode">Kode Akses Server ${proxyStatus.requireAccessCode ? '(Wajib)' : '(Jika ada)'}</label>
-              <input id="inputProxyAccessCode" type="password" class="form-input" placeholder="Masukkan kode undangan jika diminta" value="${esc(state.settings.proxyAccessCode || '')}" />
-            </div>` : ''}
-        ` : ''}
-
-        ${aiMode !== 'proxy' ? `
-          <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 10px;">
-            ${proxyStatus.available ? 'Opsional: isi API Key pribadi jika ingin kuota scan tanpa batas.' : 'API Key disimpan lokal di perangkatmu (tidak dikirim ke server lain selain Google Gemini).'} Dapatkan gratis di <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--primary);font-weight:700;">Google AI Studio</a>.
-          </p>
-          <div class="form-group">
-            <label class="form-label" for="inputGeminiKey">Gemini API Key ${proxyStatus.available ? '(Opsional)' : ''}</label>
-            <input id="inputGeminiKey" type="password" class="form-input" placeholder="AIzaSy..." value="${esc(state.settings.geminiApiKey || '')}" />
-          </div>
-        ` : ''}
-
-        <div class="form-group">
-          <label class="form-label" for="selectGeminiModel">Model Gemini Vision</label>
-          <select id="selectGeminiModel" class="form-select">
-            <option value="auto" ${(!state.settings.geminiModel || state.settings.geminiModel === 'auto') ? 'selected' : ''}>Otomatis (Pilih Model Aktif Terbaik - Rekomendasi)</option>
-            <option value="gemini-3-flash-preview" ${state.settings.geminiModel === 'gemini-3-flash-preview' ? 'selected' : ''}>gemini-3-flash-preview (Cepat &amp; Akurat)</option>
-            <option value="gemini-3.1-pro-preview" ${state.settings.geminiModel === 'gemini-3.1-pro-preview' ? 'selected' : ''}>gemini-3.1-pro-preview (Struk Panjang / Tulisan Tangan)</option>
-            <option value="gemini-2.5-flash" ${state.settings.geminiModel === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (Stabil)</option>
-          </select>
+        <div class="ai-status-box" style="margin-bottom:10px;">
+          <strong>${aiReady ? 'Siap Pakai Tanpa Pengaturan' : 'Koneksi Server AI Sedang Dicek'}</strong><br/>
+          Kamu bisa langsung memfoto struk belanja &amp; AI akan membaca toko, rincian item, diskon, hingga total bayar secara otomatis. ${quotaText}
         </div>
         <div class="btn-row">
-          <button id="btnSaveApi" class="btn btn-primary btn-sm" style="width:100%">Simpan</button>
-          <button id="btnTestApi" class="btn btn-secondary btn-sm" style="width:100%">Tes Koneksi</button>
+          <button id="btnTestApi" class="btn btn-secondary btn-sm" style="width:100%">Cek Status AI</button>
+          <a href="./tutorial.html" class="btn btn-primary btn-sm" style="width:100%;text-decoration:none;">Video Tutorial</a>
         </div>
         <div id="apiTestStatus" style="font-size:12px;margin-top:8px;"></div>
       </section>
@@ -804,25 +749,22 @@
   }
 
   function renderScanModal() {
-    const aiReady = isAiReady();
-    const usingProxy = willUseProxy();
-    const needsAccessCode = usingProxy && proxyStatus.requireAccessCode && !state.settings.proxyAccessCode;
     const s = scanSession;
 
     if (!s.imageDataUrl && !s.result) {
       openModal(`
         <div class="sheet-header">
-          <div class="sheet-title">Scan Struk dengan Gemini AI</div>
+          <div class="sheet-title">Scan Struk Otomatis AI</div>
           <button class="close-btn" id="btnCloseModal">&times;</button>
         </div>
 
         <div class="scan-dropzone">
-          <div style="width:54px;height:54px;border-radius:16px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;">
+          <div style="width:56px;height:56px;border-radius:18px;background:linear-gradient(135deg,#047857,#10b981);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(5,150,105,0.32);">
             ${iconSvg('camera', 26)}
           </div>
-          <div style="font-weight:800;font-size:15.5px;">Foto Struk atau Pilih dari Galeri</div>
+          <div style="font-weight:800;font-size:16px;">Foto Struk atau Pilih dari Galeri</div>
           <div style="font-size:12.5px;color:var(--text-muted);max-width:300px;">
-            Gemini Vision akan membaca nama toko, tanggal, daftar item, diskon/pajak, dan total bayar secara otomatis.
+            AI akan membaca nama toko, tanggal, daftar item, diskon/pajak, dan total bayar secara otomatis.
           </div>
           <div class="btn-row" style="width:100%;margin-top:6px;">
             <button id="btnPickCamera" class="btn btn-primary">${iconSvg('camera', 17)} Kamera</button>
@@ -830,26 +772,9 @@
           </div>
         </div>
 
-        ${needsAccessCode ? `
-          <div class="info-banner ai-banner" style="margin-top:12px;">
-            <div>
-              <strong>Masukkan Kode Akses Server</strong>
-              <span>Server AI aktif, tapi butuh kode akses dari pemilik aplikasi.</span>
-            </div>
-            <button id="btnScanQuickApi" class="banner-btn">Isi Kode</button>
-          </div>` : !aiReady ? `
-          <div class="info-banner ai-banner" style="margin-top:12px;">
-            <div>
-              <strong>Belum ada Gemini API Key</strong>
-              <span>Atur API Key di menu Lainnya untuk scan struk nyata, atau coba simulasi di bawah.</span>
-            </div>
-            <button id="btnScanQuickApi" class="banner-btn">Isi Key</button>
-          </div>` : `
-          <div style="margin-top:10px;font-size:12px;color:var(--primary);font-weight:700;text-align:center;">
-            ${usingProxy
-              ? `✓ AI Scan Siap Pakai (Server Otomatis${proxyStatus.dailyLimit ? ` • Maks ${proxyStatus.dailyLimit}x/hari` : ''})`
-              : `✓ Terhubung ke ${esc(state.settings.geminiModel === 'auto' || !state.settings.geminiModel ? 'Gemini AI (Otomatis)' : state.settings.geminiModel)}`}
-          </div>`}
+        <div style="margin-top:11px;font-size:12px;color:var(--primary);font-weight:700;text-align:center;">
+          ✓ AI Scan Aktif &amp; Siap Pakai${proxyStatus.dailyLimit ? ` • Hingga ${proxyStatus.dailyLimit}x/hari` : ''}
+        </div>
 
         <div style="margin-top:14px;">
           <div class="form-label">Atau Coba Simulasi Scan Struk Contoh:</div>
@@ -924,12 +849,12 @@
       ${s.error ? `
         <div class="info-banner" style="margin-bottom:12px;">
           <div>
-            <strong>${s.error === 'NO_API_KEY' ? 'API Key Gemini Belum Diisi' : 'Kendala Pembacaan AI'}</strong>
-            <span>${esc(s.error === 'NO_API_KEY' ? 'Foto struk tetap tersimpan! Kamu bisa isi nominal di bawah atau atur API Key dulu.' : s.error)}</span>
+            <strong>${s.error === 'NO_API_KEY' ? 'Server AI Sedang Tidak Tersedia' : 'Kendala Pembacaan AI'}</strong>
+            <span>${esc(s.error === 'NO_API_KEY' ? 'Foto struk tetap tersimpan! Kamu bisa isi nominal di bawah atau coba foto ulang beberapa saat lagi.' : s.error)}</span>
           </div>
         </div>` : `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-          <span class="tx-badge">✓ Gemini AI Selesai (${r.confidence}% yakin${typeof r.remainingQuota === 'number' ? ` • Sisa ${r.remainingQuota}x` : ''})</span>
+          <span class="tx-badge">✓ AI Selesai (${r.confidence}% yakin${typeof r.remainingQuota === 'number' ? ` • Sisa ${r.remainingQuota}x` : ''})</span>
           <button class="link-btn" id="btnRescan">Foto Ulang</button>
         </div>`}
 
@@ -1725,7 +1650,8 @@
 
   function getShareUrl() {
     if (location.protocol === 'http:' || location.protocol === 'https:') {
-      return `${location.origin}${location.pathname}`;
+      const basePath = location.pathname.replace(/[^/]*$/, '');
+      return `${location.origin}${basePath}download.html`;
     }
     return location.href;
   }
@@ -1979,66 +1905,20 @@
       };
     });
 
-    // Settings view
-    const selectAiMode = $('#selectAiMode');
-    if (selectAiMode) {
-      selectAiMode.onchange = async () => {
-        state.settings.aiMode = selectAiMode.value;
-        await persistAndRender();
-      };
-    }
-    const btnSaveApi = $('#btnSaveApi');
-    if (btnSaveApi) {
-      btnSaveApi.onclick = async () => {
-        const modeEl = $('#selectAiMode');
-        const keyEl = $('#inputGeminiKey');
-        const proxyEl = $('#inputProxyUrl');
-        const codeEl = $('#inputProxyAccessCode');
-        const modelEl = $('#selectGeminiModel');
-
-        if (modeEl) state.settings.aiMode = modeEl.value;
-        if (keyEl) state.settings.geminiApiKey = keyEl.value.trim();
-        if (proxyEl) state.settings.proxyUrl = proxyEl.value.trim();
-        if (codeEl) state.settings.proxyAccessCode = codeEl.value.trim();
-        if (modelEl) state.settings.geminiModel = modelEl.value;
-
-        await DB.saveState(state);
-        proxyStatus = await Gemini.checkProxyStatus(state.settings.proxyUrl);
-        render();
-        showToast('Pengaturan Gemini AI disimpan!');
-      };
-    }
+    // Settings view — simplified AI status check (no API key setup needed for users)
     const btnTestApi = $('#btnTestApi');
     if (btnTestApi) {
       btnTestApi.onclick = async () => {
-        const mode = $('#selectAiMode')?.value || state.settings.aiMode || 'auto';
-        const key = ($('#inputGeminiKey')?.value ?? state.settings.geminiApiKey ?? '').trim();
-        const proxyUrl = ($('#inputProxyUrl')?.value ?? state.settings.proxyUrl ?? '').trim();
-        const accessCode = ($('#inputProxyAccessCode')?.value ?? state.settings.proxyAccessCode ?? '').trim();
-        const model = $('#selectGeminiModel')?.value || 'auto';
         const statusEl = $('#apiTestStatus');
-
-        state.settings.aiMode = mode;
-        state.settings.geminiApiKey = key;
-        state.settings.proxyUrl = proxyUrl;
-        state.settings.proxyAccessCode = accessCode;
-
         statusEl.style.color = 'var(--text-muted)';
-        const testProxy = mode === 'proxy' || (mode === 'auto' && !key);
-        statusEl.textContent = testProxy ? 'Menguji koneksi ke Server AI StrukKu...' : 'Menguji koneksi ke Gemini API...';
-
-        const res = testProxy
-          ? await Gemini.testProxyConnection({ proxyUrl, accessCode, model })
-          : await Gemini.testConnection(key, model);
-
+        statusEl.textContent = 'Memeriksa status Server AI StrukKu...';
+        const res = await Gemini.testProxyConnection({ proxyUrl: state.settings.proxyUrl, model: 'auto' });
         statusEl.style.color = res.ok ? 'var(--income)' : 'var(--expense)';
-        statusEl.textContent = res.message;
+        statusEl.textContent = res.ok
+          ? '✓ Server AI StrukKu aktif & siap membaca struk!'
+          : (res.message || 'Server AI sedang sibuk, coba lagi sebentar.');
         if (res.ok) {
-          state.settings.geminiModel = model === 'auto' ? 'auto' : (res.resolvedModel || model);
-          await DB.saveState(state);
-          if (testProxy) {
-            proxyStatus = await Gemini.checkProxyStatus(proxyUrl);
-          }
+          proxyStatus = await Gemini.checkProxyStatus(state.settings.proxyUrl);
         }
       };
     }
