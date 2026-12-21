@@ -1238,7 +1238,12 @@
 
       ${receiptImg ? `
         <div class="form-group">
-          <label class="form-label">Foto Struk Tersimpan</label>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <label class="form-label" style="margin:0;">Foto Struk Tersimpan</label>
+            <button id="btnDownloadReceipt" type="button" class="link-btn" style="display:inline-flex;align-items:center;gap:4px;">
+              ${iconSvg('download', 14)} Download Foto
+            </button>
+          </div>
           <div class="scan-preview-box" style="max-height:300px;">
             <img src="${receiptImg}" alt="Foto Struk" style="max-height:300px;" />
           </div>
@@ -1251,6 +1256,19 @@
     `);
 
     $('#btnCloseModal').onclick = closeModal;
+    const btnDlReceipt = $('#btnDownloadReceipt');
+    if (btnDlReceipt && receiptImg) {
+      btnDlReceipt.onclick = () => {
+        const safeName = (tx.merchant || 'Nota').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '');
+        const a = document.createElement('a');
+        a.href = receiptImg;
+        a.download = `Struk-${safeName}-${tx.date || todayISO()}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('Foto nota berhasil diunduh!');
+      };
+    }
     $('#btnEditTx').onclick = () => openTxFormModal(tx.type, tx);
     $('#btnDeleteTx').onclick = async () => {
       if (!confirm('Hapus transaksi ini?')) return;
