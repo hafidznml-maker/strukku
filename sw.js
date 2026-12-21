@@ -1,7 +1,8 @@
-const CACHE_NAME = 'strukku-v1.2.1';
+const CACHE_NAME = 'strukku-v1.3.0';
 const STATIC_ASSETS = [
   './',
   './index.html',
+  './download.html',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-192.png',

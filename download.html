@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#047857" />
+  <meta name="description" content="Download & install resmi StrukKu — aplikasi keuangan pribadi dengan Scan Struk AI otomatis. Gratis, ringan, tanpa iklan, dan data tersimpan aman di HP kamu." />
+  <title>Download StrukKu — Aplikasi Keuangan &amp; Scan Struk AI</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --text: #0b1220;
+      --muted: #5b677a;
+      --border: rgba(15, 23, 42, 0.08);
+      --primary: #059669;
+      --primary-dark: #047857;
+      --primary-soft: #e6f7f1;
+      --shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.16), transparent 40%),
+        radial-gradient(circle at 90% 10%, rgba(37, 99, 235, 0.09), transparent 36%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 20px 18px 56px;
+    }
+
+    /* Nav */
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      box-shadow: 0 6px 16px rgba(5, 150, 105, 0.28);
+    }
+    .brand-name {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+    .nav-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #022c22 0%, #065f46 56%, #059669 100%);
+      color: #fff;
+      border-radius: 28px;
+      padding: 36px 28px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 28px;
+      align-items: center;
+      box-shadow: 0 24px 60px rgba(4, 120, 87, 0.28);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after {
+      content: '';
+      position: absolute;
+      width: 320px;
+      height: 320px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.25), transparent 70%);
+      right: -90px;
+      top: -90px;
+      pointer-events: none;
+    }
+    @media (max-width: 760px) {
+      .hero {
+        grid-template-columns: 1fr;
+        padding: 28px 20px;
+        text-align: center;
+      }
+      .hero-actions, .trust-row { justify-content: center; }
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .hero h1 {
+      font-size: clamp(28px, 5vw, 40px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 12px;
+    }
+    .hero p {
+      font-size: 15px;
+      color: rgba(255, 255, 255, 0.88);
+      margin-bottom: 22px;
+      max-width: 470px;
+    }
+    @media (max-width: 760px) {
+      .hero p { margin-left: auto; margin-right: auto; }
+    }
+
+    .hero-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+      position: relative;
+      z-index: 1;
+    }
+    .btn {
+      border: none;
+      border-radius: 14px;
+      padding: 13px 20px;
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      transition: transform 0.14s ease, box-shadow 0.15s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-white {
+      background: #ffffff;
+      color: #064e3b;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+    }
+    .btn-glass {
+      background: rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .trust-row {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.86);
+    }
+    .trust-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* Mockup Card */
+    .phone-card {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 24px;
+      padding: 16px;
+      backdrop-filter: blur(10px);
+      position: relative;
+      z-index: 1;
+    }
+    .mock-inner {
+      background: #ffffff;
+      color: #0b1220;
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 16px 36px rgba(2, 6, 23, 0.25);
+      text-align: left;
+    }
+    .mock-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .mock-bal {
+      background: linear-gradient(135deg, #064e3b, #059669);
+      color: #fff;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .mock-bal small { font-size: 11px; opacity: 0.82; }
+    .mock-bal strong { display: block; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin-top: 2px; }
+    .mock-tx {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 11px;
+      font-size: 12px;
+      margin-top: 7px;
+    }
+    .mock-tx b { display: block; font-size: 12.5px; }
+    .mock-tx span { color: #64748b; font-size: 11px; }
+    .mock-tag {
+      background: #e6f7f1;
+      color: #059669;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    /* Sections */
+    .section {
+      margin-top: 28px;
+    }
+    .section-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .section-sub {
+      font-size: 13.5px;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+
+    /* Install Guide Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+    .tabs {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 16px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 720px) {
+      .steps { grid-template-columns: 1fr; }
+    }
+    .step-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      font-size: 13px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+    .step-box h3 { font-size: 14px; font-weight: 800; margin-bottom: 4px; }
+    .step-box p { font-size: 12.5px; color: var(--muted); }
+
+    /* Features Grid */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 640px) {
+      .feat-grid { grid-template-columns: 1fr; }
+    }
+    .feat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      gap: 13px;
+      align-items: flex-start;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+    }
+    .feat-ico {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .feat-card h3 { font-size: 14.5px; font-weight: 800; margin-bottom: 3px; }
+    .feat-card p { font-size: 12.5px; color: var(--muted); }
+
+    .footer {
+      margin-top: 32px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .footer a { color: var(--primary-dark); font-weight: 700; text-decoration: none; }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #0b1220;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      transition: transform 0.25s ease;
+      z-index: 50;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="nav">
+      <a href="./index.html" class="brand">
+        <img src="./icons/icon-192.png" alt="Logo StrukKu" />
+        <span class="brand-name">StrukKu</span>
+      </a>
+      <span class="nav-badge">✓ Resmi • Aman &amp; Lokal</span>
+    </header>
+
+    <section class="hero">
+      <div>
+        <div class="eyebrow">✦ Aplikasi Keuangan Pribadi Berbasis AI</div>
+        <h1>Catat Keuangan Semudah Foto Struk</h1>
+        <p>
+          Cukup foto struk belanja — AI langsung membaca nama toko, rincian item, diskon, dan total bayar secara otomatis. Siap dipakai langsung tanpa setting &amp; tanpa API Key.
+        </p>
+        <div class="hero-actions">
+          <button id="btnInstall" class="btn btn-white">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            Install Aplikasi
+          </button>
+          <a href="./index.html" class="btn btn-glass">Buka Sekarang →</a>
+        </div>
+        <div class="trust-row">
+          <span class="trust-item">✓ 100% Gratis</span>
+          <span class="trust-item">✓ Tanpa Iklan</span>
+          <span class="trust-item">✓ Data Tersimpan di HP</span>
+          <span class="trust-item">✓ Bisa Offline</span>
+        </div>
+      </div>
+
+      <div class="phone-card" aria-hidden="true">
+        <div class="mock-inner">
+          <div class="mock-top">
+            <strong style="font-size:13.5px;">StrukKu</strong>
+            <span class="mock-tag">AI Scan Aktif</span>
+          </div>
+          <div class="mock-bal">
+            <small>Total Saldo Bersih</small>
+            <strong>Rp 12.450.000</strong>
+          </div>
+          <div class="mock-tx">
+            <div><b>Indomaret Fresh</b><span>Belanja Harian • 4 item</span></div>
+            <strong style="color:#e11d48;">-Rp 60.500</strong>
+          </div>
+          <div class="mock-tx">
+            <div><b>Kopi Kenangan</b><span>Makan &amp; Minum • QRIS</span></div>
+            <strong style="color:#e11d48;">-Rp 58.000</strong>
+          </div>
+          <div class="mock-tx">
+            <div><b>Gaji Bulanan</b><span>Rekening Bank</span></div>
+            <strong style="color:#059669;">+Rp 8.500.000</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cara Install -->
+    <section class="section">
+      <div class="card">
+        <h2 class="section-title">Cara Pasang di HP (Kurang dari 30 Detik)</h2>
+        <p class="section-sub">StrukKu adalah aplikasi web modern (PWA) — sangat ringan (&lt;1 MB), tidak memenuhi memori HP, dan otomatis selalu ter-update.</p>
+
+        <div class="tabs">
+          <button id="tabAndroid" class="tab-btn active" type="button">Android (Chrome)</button>
+          <button id="tabIos" class="tab-btn" type="button">iPhone / iPad (Safari)</button>
+        </div>
+
+        <div id="guideAndroid" class="steps">
+          <div class="step-box">
+            <span class="step-num">1</span>
+            <h3>Klik Install Aplikasi</h3>
+            <p>Tekan tombol putih <b>Install Aplikasi</b> di atas (atau buka menu titik tiga <b>⋮</b> di pojok kanan atas Chrome).</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">2</span>
+            <h3>Pilih Tambahkan / Install</h3>
+            <p>Pilih <b>Install app</b> atau <b>Tambahkan ke Layar Utama</b>, lalu konfirmasi <b>Install</b>.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">3</span>
+            <h3>Langsung Pakai!</h3>
+            <p>Ikon <b>StrukKu</b> langsung muncul di layar utama HP kamu. Buka dan langsung foto struk pertamamu.</p>
+          </div>
+        </div>
+
+        <div id="guideIos" class="steps hidden">
+          <div class="step-box">
+            <span class="step-num">1</span>
+            <h3>Buka lewat Safari</h3>
+            <p>Pastikan halaman ini dibuka menggunakan browser <b>Safari</b> di iPhone atau iPad kamu.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">2</span>
+            <h3>Ketuk Tombol Share</h3>
+            <p>Ketuk ikon <b>Share</b> (kotak dengan panah ke atas <b>↑</b>) di bagian bawah layar Safari.</p>
+          </div>
+          <div class="step-box">
+            <span class="step-num">3</span>
+            <h3>Add to Home Screen</h3>
+            <p>Geser ke bawah, pilih <b>Add to Home Screen</b> → ketuk <b>Add</b>. Ikon StrukKu siap dipakai!</p>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px;">
+          <a href="./tutorial.html" class="btn btn-primary">▶ Tonton Video Tutorial</a>
+          <button id="btnShare" class="btn" style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);">Bagikan ke WhatsApp</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Keunggulan -->
+    <section class="section">
+      <h2 class="section-title">Kenapa Pakai StrukKu?</h2>
+      <p class="section-sub">Dirancang simpel untuk kebutuhan keuangan harian di Indonesia.</p>
+      <div class="feat-grid">
+        <div class="feat-card">
+          <div class="feat-ico">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </div>
+          <div>
+            <h3>Scan Struk Otomatis AI</h3>
+            <p>Foto dari kamera atau galeri. Toko, tanggal, item, pajak/diskon &amp; total langsung terisi tanpa ribet setting.</p>
+          </div>
+        </div>
+        <div class="feat-card">
+          <div class="feat-ico">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>
+          </div>
+          <div>
+            <h3>Multi-Dompet &amp; Transfer</h3>
+            <p>Pisahkan saldo Tunai, Rekening Bank, dan E-Wallet / QRIS dengan tombol nominal cepat Rupiah.</p>
+          </div>
+        </div>
+        <div class="feat-card">
+          <div class="feat-ico">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          </div>
+          <div>
+            <h3>Grafik, Anggaran &amp; Export CSV</h3>
+            <p>Pantau pengeluaran per kategori, batas anggaran bulanan, target tabungan, dan unduh laporan Excel.</p>
+          </div>
+        </div>
+        <div class="feat-card">
+          <div class="feat-ico">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <div>
+            <h3>Privasi 100% di Perangkatmu</h3>
+            <p>Tidak perlu bikin akun atau kasih data pribadi. Semua catatan &amp; foto struk tersimpan lokal di HP kamu.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p><b>StrukKu</b> — Rekap Keuangan &amp; Scan Struk AI • <a href="./index.html">Buka Aplikasi</a> • <a href="./tutorial.html">Video Tutorial</a></p>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (() => {
+      let deferredPrompt = null;
+      const btnInstall = document.getElementById('btnInstall');
+      const tabAndroid = document.getElementById('tabAndroid');
+      const tabIos = document.getElementById('tabIos');
+      const guideAndroid = document.getElementById('guideAndroid');
+      const guideIos = document.getElementById('guideIos');
+      const btnShare = document.getElementById('btnShare');
+      const toast = document.getElementById('toast');
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2600);
+      }
+
+      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+      function setTab(mode) {
+        const android = mode === 'android';
+        tabAndroid.classList.toggle('active', android);
+        tabIos.classList.toggle('active', !android);
+        guideAndroid.classList.toggle('hidden', !android);
+        guideIos.classList.toggle('hidden', android);
+      }
+      tabAndroid.onclick = () => setTab('android');
+      tabIos.onclick = () => setTab('ios');
+      if (isIOS) setTab('ios');
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        btnInstall.innerHTML = '✓ Install StrukKu (1-Ketukan)';
+      });
+
+      window.addEventListener('appinstalled', () => {
+        deferredPrompt = null;
+        showToast('StrukKu berhasil dipasang di layar utama!');
+      });
+
+      btnInstall.onclick = async () => {
+        if (deferredPrompt) {
+          deferredPrompt.prompt();
+          await deferredPrompt.userChoice;
+          deferredPrompt = null;
+        } else {
+          guideAndroid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          showToast(isIOS ? 'Ikuti 3 langkah Safari di bawah untuk install.' : 'Ketuk menu ⋮ Chrome → Install app / Tambahkan ke Layar Utama.');
+        }
+      };
+
+      btnShare.onclick = () => {
+        const text = 'Cobain StrukKu — aplikasi keuangan gratis & scan struk otomatis pakai AI. Tanpa iklan, langsung install di HP:\n\n' + location.href;
+        window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+      };
+
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+    })();
+  </script>
+</body>
+</html>
