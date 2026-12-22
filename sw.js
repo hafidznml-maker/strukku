@@ -1,4 +1,4 @@
-const CACHE_NAME = 'strukku-v1.3.1';
+const CACHE_NAME = 'strukku-v1.4.0';
 const STATIC_ASSETS = [
   './',
   './index.html',
