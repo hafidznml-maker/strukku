@@ -1575,6 +1575,144 @@ html, body {
   line-height: 1.45;
 }
 
+/* Live Excel / Spreadsheet Table Modal */
+.excel-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+  margin: 10px 0 14px;
+  max-height: 55vh;
+}
+
+.excel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.excel-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-weight: 800;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border-strong);
+  z-index: 2;
+}
+
+.excel-table td {
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.excel-table tr:last-child td {
+  border-bottom: none;
+}
+
+.excel-table tr:hover td {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+/* Responsive Horizontal / Full-Screen Mode (Landscape Phone, Tablet & Laptop) */
+@media (min-width: 520px) and (orientation: landscape), (min-width: 768px) {
+  body,
+  [data-theme="dark"] body,
+  body[data-theme="dark"] {
+    background: var(--bg);
+    padding: 0;
+  }
+
+  .app-shell {
+    max-width: 100%;
+    width: 100%;
+    margin: 0;
+    min-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+  }
+
+  .app-header {
+    padding: calc(12px + var(--safe-top)) 24px 12px;
+  }
+
+  .app-main {
+    padding: 18px 24px calc(92px + var(--safe-bottom));
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
+  /* Full-width hero, banners, quick actions & filter bars */
+  .app-main > .hero-card,
+  .app-main > .install-banner,
+  .app-main > .info-banner,
+  .app-main > .quick-grid,
+  .app-main > .search-box,
+  .app-main > .seg-tabs,
+  .app-main > .chips-row {
+    grid-column: 1 / -1;
+  }
+
+  .wallets-scroll {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    overflow-x: visible;
+  }
+
+  .hero-card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "top top"
+      "bal stats";
+    align-items: center;
+    gap: 12px 24px;
+    padding: 20px 24px;
+  }
+  .hero-top { grid-area: top; }
+  .hero-balance { grid-area: bal; margin: 0; font-size: clamp(28px, 3.2vw, 38px); }
+  .hero-stats { grid-area: stats; min-width: 310px; }
+
+  .bottom-nav {
+    max-width: 100%;
+    width: 100%;
+    left: 0;
+    transform: none;
+    bottom: 0;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    padding: 8px 24px calc(9px + var(--safe-bottom));
+  }
+
+  .sheet {
+    max-width: 620px;
+    border-radius: 24px;
+    margin-bottom: 24px;
+  }
+
+  .modal-backdrop {
+    align-items: center;
+  }
+}
+
+@media (min-width: 1120px) {
+  .app-main {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    padding: 22px 32px calc(96px + var(--safe-bottom));
+  }
+}
+
 .hidden {
   display: none !important;
 }
