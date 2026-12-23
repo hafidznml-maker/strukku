@@ -1,4 +1,12 @@
 (function (global) {
+  /**
+   * Konfigurasi Master Template Google Sheets (opsional untuk pembuat aplikasi).
+   * Isi dengan link template Google Sheets berakhiran /copy, contoh:
+   * 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/copy'
+   * Biarkan kosong ('') jika pengguna menggunakan mode pasang manual.
+   */
+  const SHEET_TEMPLATE_COPY_URL = 'https://docs.google.com/spreadsheets/d/1mTiEd_GmE3c8B5Cc2vM6FrbxhNlHVyg7-uYYloLYyH4/copy';
+
   const { Categories, DB, Gemini, Charts } = global.StrukKu;
   const {
     EXPENSE_CATEGORIES,
@@ -27,6 +35,33 @@
       return false;
     }
   })();
+
+  // UI-only tutorial progress & "Baru" badge flags (stored separately from transaction data)
+  const TUTORIAL_LS_KEY = 'strukku_tutorial_state_v1';
+  function getTutorialState() {
+    const def = {
+      seenLiveTable: false,
+      seenSheets: false,
+      sheetsMode: SHEET_TEMPLATE_COPY_URL ? 'template' : 'manual',
+      sheetsStep: 1,
+      completedSteps: {}
+    };
+    try {
+      const raw = localStorage.getItem(TUTORIAL_LS_KEY);
+      if (!raw) return def;
+      const parsed = JSON.parse(raw);
+      return { ...def, ...parsed, completedSteps: { ...(parsed.completedSteps || {}) } };
+    } catch {
+      return def;
+    }
+  }
+  function saveTutorialState(patch) {
+    const next = { ...getTutorialState(), ...patch };
+    try {
+      localStorage.setItem(TUTORIAL_LS_KEY, JSON.stringify(next));
+    } catch {}
+    return next;
+  }
 
   function isStandaloneMode() {
     return (
@@ -112,9 +147,373 @@
     });
   }
 
-  async function persistAndRender() {
+  async function persistAndRender(syncOp = null) {
     await DB.saveState(state);
     render();
+    if (syncOp && state?.settings?.sheetsAutoSync && state?.settings?.sheetsWebhookUrl) {
+      enqueueAndSyncSheets(syncOp);
+    }
+  }
+
+  const APPS_SCRIPT_CODE = `/**
+ * StrukKu — Google Apps Script Web App (Sinkronisasi Google Sheets Pribadi)
+ *
+ * Skrip ini berjalan 100% di akun Google Drive pribadi masing-masing pengguna.
+ * Tidak ada Spreadsheet ID yang di-hardcode: otomatis memakai Spreadsheet aktif.
+ */
+
+var SHEET_NAME = 'Transaksi StrukKu';
+var HEADERS = [
+  'ID Transaksi',
+  'Tanggal',
+  'Jam',
+  'Tipe',
+  'Toko / Keterangan',
+  'Kategori',
+  'Dompet',
+  'Nominal',
+  'Sumber',
+  'Catatan'
+];
+
+function getOrCreateSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.getSheets()[0];
+    if (sheet.getLastRow() === 0) {
+      sheet.setName(SHEET_NAME);
+    } else {
+      sheet = ss.insertSheet(SHEET_NAME);
+    }
+  }
+  ensureStructure_(sheet);
+  return { ss: ss, sheet: sheet };
+}
+
+function ensureStructure_(sheet) {
+  var hRange = sheet.getRange(3, 1, 1, HEADERS.length);
+  var curHeaders = hRange.getValues()[0];
+  var needsSetup = curHeaders[0] !== HEADERS[0] || curHeaders[7] !== HEADERS[7];
+
+  if (needsSetup) {
+    // Baris 1: Ringkasan otomatis berbasis rumus spreadsheet
+    sheet.getRange('A1:H1').setValues([[
+      'Total Pemasukan',
+      '=SUMIF(D4:D,"Pemasukan",H4:H)',
+      'Total Pengeluaran',
+      '=SUMIF(D4:D,"Pengeluaran",H4:H)',
+      'Selisih',
+      '=B1-D1',
+      'Jumlah Data',
+      '=COUNTA(A4:A)'
+    ]]);
+    sheet.getRange('A1:H1').setFontWeight('bold').setBackground('#ecfdf5');
+    sheet.getRange('B1').setNumberFormat('#,##0');
+    sheet.getRange('D1').setNumberFormat('#,##0');
+    sheet.getRange('F1').setNumberFormat('#,##0');
+
+    // Baris 3: Header kolom transaksi
+    hRange.setValues([HEADERS]);
+    hRange.setFontWeight('bold').setBackground('#059669').setFontColor('#ffffff');
+    sheet.setFrozenRows(3);
+  }
+}
+
+function buildRowMap_(sheet) {
+  var lastRow = sheet.getLastRow();
+  var map = {};
+  if (lastRow < 4) return map;
+  var ids = sheet.getRange(4, 1, lastRow - 3, 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    var id = String(ids[i][0] || '').trim();
+    if (id) map[id] = i + 4;
+  }
+  return map;
+}
+
+function normalizeRow_(row) {
+  return [
+    String(row.id || ''),
+    String(row.date || ''),
+    String(row.time || ''),
+    String(row.type || ''),
+    String(row.merchant || ''),
+    String(row.category || ''),
+    String(row.wallet || ''),
+    Number(row.amount) || 0,
+    String(row.source || ''),
+    String(row.notes || '')
+  ];
+}
+
+function jsonOut_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  var info = getOrCreateSheet_();
+  return jsonOut_({
+    ok: true,
+    action: 'ping',
+    spreadsheetUrl: info.ss.getUrl(),
+    spreadsheetName: info.ss.getName()
+  });
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var action = String(payload.action || 'bulk_sync');
+    var info = getOrCreateSheet_();
+    var ss = info.ss;
+    var sheet = info.sheet;
+
+    if (action === 'ping') {
+      return jsonOut_({
+        ok: true,
+        action: 'ping',
+        spreadsheetUrl: ss.getUrl(),
+        spreadsheetName: ss.getName(),
+        totalRows: Math.max(0, sheet.getLastRow() - 3)
+      });
+    }
+
+    if (action === 'create' || action === 'update') {
+      var rowObj = payload.row || {};
+      var id = String(rowObj.id || '').trim();
+      if (!id) {
+        return jsonOut_({ ok: false, error: 'ID transaksi kosong.' });
+      }
+      var rowValues = normalizeRow_(rowObj);
+      var rowMap = buildRowMap_(sheet);
+      if (rowMap[id]) {
+        sheet.getRange(rowMap[id], 1, 1, HEADERS.length).setValues([rowValues]);
+      } else {
+        var targetRow = Math.max(4, sheet.getLastRow() + 1);
+        sheet.getRange(targetRow, 1, 1, HEADERS.length).setValues([rowValues]);
+        sheet.getRange(targetRow, 8).setNumberFormat('#,##0');
+      }
+      return jsonOut_({
+        ok: true,
+        action: action,
+        id: id,
+        spreadsheetUrl: ss.getUrl(),
+        spreadsheetName: ss.getName()
+      });
+    }
+
+    if (action === 'delete') {
+      var delId = String(payload.id || '').trim();
+      var delMap = buildRowMap_(sheet);
+      if (delId && delMap[delId]) {
+        sheet.deleteRow(delMap[delId]);
+      }
+      return jsonOut_({
+        ok: true,
+        action: 'delete',
+        id: delId,
+        spreadsheetUrl: ss.getUrl(),
+        spreadsheetName: ss.getName()
+      });
+    }
+
+    // Default: bulk_sync (upsert berbasis ID unik agar tidak membuat baris ganda)
+    var rows = Array.isArray(payload.rows) ? payload.rows : [];
+    var existingMap = buildRowMap_(sheet);
+    var toAppend = [];
+
+    for (var i = 0; i < rows.length; i++) {
+      var item = rows[i];
+      if (!item || !item.id) continue;
+      var vals = normalizeRow_(item);
+      var existingRow = existingMap[String(item.id).trim()];
+      if (existingRow) {
+        sheet.getRange(existingRow, 1, 1, HEADERS.length).setValues([vals]);
+      } else {
+        toAppend.push(vals);
+      }
+    }
+
+    if (toAppend.length > 0) {
+      var startRow = Math.max(4, sheet.getLastRow() + 1);
+      sheet.getRange(startRow, 1, toAppend.length, HEADERS.length).setValues(toAppend);
+      sheet.getRange(startRow, 8, toAppend.length, 1).setNumberFormat('#,##0');
+    }
+
+    return jsonOut_({
+      ok: true,
+      action: 'bulk_sync',
+      synced: rows.length,
+      spreadsheetUrl: ss.getUrl(),
+      spreadsheetName: ss.getName()
+    });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err && err.message ? err.message : err) });
+  } finally {
+    lock.releaseLock();
+  }
+}`;
+
+  function buildSpreadsheetRowObj(t) {
+    const cat = getCategory(t.category, t.type);
+    const w = state.wallets.find((x) => x.id === t.walletId);
+    const toW = t.toWalletId ? state.wallets.find((x) => x.id === t.toWalletId) : null;
+    const walletLabel = t.type === 'transfer'
+      ? `${w?.name || 'Dompet'} → ${toW?.name || 'Dompet'}`
+      : (w?.name || '');
+    return {
+      id: t.id,
+      date: t.date || '',
+      time: t.time || '',
+      type: t.type === 'income' ? 'Pemasukan' : t.type === 'expense' ? 'Pengeluaran' : 'Transfer',
+      merchant: t.merchant || '',
+      category: cat.name || '',
+      wallet: walletLabel,
+      amount: Number(t.amount) || 0,
+      source: t.source === 'scan' ? 'Struk AI' : 'Manual',
+      notes: t.notes || ''
+    };
+  }
+
+  function buildSpreadsheetRows(txs) {
+    return txs.map((t) => {
+      const o = buildSpreadsheetRowObj(t);
+      const signedAmt = t.type === 'expense' ? -Math.abs(o.amount) : o.amount;
+      return [o.date, o.time, o.type, o.merchant, o.category, o.wallet, signedAmt, o.source, o.notes];
+    });
+  }
+
+  function validateSheetsWebAppUrl(rawUrl) {
+    const url = String(rawUrl || '').trim();
+    if (!url) {
+      return { ok: false, message: 'Masukkan Web App URL dari Google Apps Script terlebih dahulu.' };
+    }
+    if (/docs\.google\.com\/spreadsheets/i.test(url)) {
+      return {
+        ok: false,
+        message: 'Ini adalah link spreadsheet biasa (docs.google.com/spreadsheets). Yang dibutuhkan adalah Web App URL (https://script.google.com/macros/s/.../exec) dari menu Deploy → Web app di Apps Script.'
+      };
+    }
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(\?.*)?$/i.test(url)) {
+      return {
+        ok: false,
+        message: 'Format URL tidak valid. Pastikan URL diawali https://script.google.com/macros/s/... dan berakhiran /exec.'
+      };
+    }
+    return { ok: true, url };
+  }
+
+  async function postToSheetsWebApp(url, payload) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    const text = await res.text();
+    let json = {};
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error('Respons server Apps Script tidak valid. Pastikan akses Web App diatur ke "Anyone".');
+    }
+    if (!json.ok) {
+      throw new Error(json.error || 'Gagal memproses permintaan di Google Sheets.');
+    }
+    if (json.spreadsheetUrl) state.settings.sheetsSpreadsheetUrl = json.spreadsheetUrl;
+    if (json.spreadsheetName) state.settings.sheetsSpreadsheetName = json.spreadsheetName;
+    state.settings.sheetsLastSyncAt = new Date().toISOString();
+    return json;
+  }
+
+  function formatLastSyncLabel(iso) {
+    if (!iso) return 'Belum pernah';
+    try {
+      const d = new Date(iso);
+      return `${d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} ${d.toTimeString().slice(0, 5)}`;
+    } catch {
+      return 'Baru saja';
+    }
+  }
+
+  let isFlushingSheets = false;
+  async function enqueueAndSyncSheets(syncOp) {
+    const url = (state?.settings?.sheetsWebhookUrl || '').trim();
+    if (!url || !syncOp) return;
+    if (!Array.isArray(state.settings.sheetsPendingQueue)) {
+      state.settings.sheetsPendingQueue = [];
+    }
+    const item = {
+      action: syncOp.action,
+      id: syncOp.id || syncOp.tx?.id || '',
+      row: syncOp.tx ? buildSpreadsheetRowObj(syncOp.tx) : undefined,
+      queuedAt: Date.now()
+    };
+    state.settings.sheetsPendingQueue.push(item);
+    await DB.saveState(state);
+    flushPendingSheetsQueue(false);
+  }
+
+  async function flushPendingSheetsQueue(showFeedback = false) {
+    if (isFlushingSheets) return;
+    const url = (state?.settings?.sheetsWebhookUrl || '').trim();
+    const queue = state?.settings?.sheetsPendingQueue || [];
+    if (!url || queue.length === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (showFeedback) showToast('Sedang offline. Perubahan disimpan di antrean & otomatis dikirim saat online.');
+      render();
+      return;
+    }
+
+    isFlushingSheets = true;
+    try {
+      while (state.settings.sheetsPendingQueue.length > 0) {
+        const nextItem = state.settings.sheetsPendingQueue[0];
+        const payload = nextItem.action === 'delete'
+          ? { action: 'delete', id: nextItem.id }
+          : { action: nextItem.action, row: nextItem.row };
+        await postToSheetsWebApp(url, payload);
+        state.settings.sheetsPendingQueue.shift();
+        await DB.saveState(state);
+      }
+      if (showFeedback) showToast('Antrean Google Sheets berhasil disinkronkan!');
+      render();
+    } catch {
+      await DB.saveState(state);
+      render();
+    } finally {
+      isFlushingSheets = false;
+    }
+  }
+
+  async function syncAllToGoogleSheets(showFeedback = true) {
+    const url = (state?.settings?.sheetsWebhookUrl || '').trim();
+    if (!url) {
+      if (showFeedback) showToast('Masukkan Web App URL Google Apps Script terlebih dahulu.');
+      return false;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (showFeedback) showToast('Kamu sedang offline. Coba lagi saat terhubung ke internet.');
+      return false;
+    }
+    const sorted = [...state.transactions].sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    const rows = sorted.map(buildSpreadsheetRowObj);
+    try {
+      await postToSheetsWebApp(url, { action: 'bulk_sync', rows });
+      state.settings.sheetsPendingQueue = [];
+      await DB.saveState(state);
+      render();
+      if (showFeedback) showToast(`✓ ${rows.length} transaksi tersinkron ke Google Sheets!`);
+      return true;
+    } catch (err) {
+      if (showFeedback) showToast(err.message || 'Gagal sinkron ke Google Sheets.');
+      render();
+      return false;
+    }
   }
 
   function openModal(html) {
@@ -126,6 +525,7 @@
 
   function closeModal() {
     $('#modalBackdrop').classList.remove('open');
+    $('#modalSheet').classList.remove('tutorial-sheet');
   }
 
   // ==================== RENDER VIEWS ====================
@@ -395,7 +795,10 @@
           <option value="all">Semua Dompet</option>
           ${state.wallets.map((w) => `<option value="${esc(w.id)}" ${historyFilter.walletId === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
         </select>
-        <button id="btnExportCsv" class="btn btn-secondary btn-sm" style="white-space:nowrap;">${iconSvg('download', 14)} Export CSV</button>
+        <button id="btnLiveExcel" class="btn btn-primary btn-sm" style="white-space:nowrap;">
+          Tabel Live ${!getTutorialState().seenLiveTable ? '<span class="new-badge" style="margin-left:2px;">Baru</span>' : ''}
+        </button>
+        <button id="btnExportCsv" class="btn btn-secondary btn-sm" style="white-space:nowrap;">${iconSvg('download', 14)} CSV</button>
       </div>
 
       <div class="card" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;padding:11px 8px;">
@@ -721,6 +1124,122 @@
         </div>
       </section>
 
+      <!-- Panduan & Tutorial Interaktif -->
+      <section class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div>
+          <div style="font-weight:800;font-size:14.5px;display:flex;align-items:center;gap:6px;">
+            Panduan &amp; Tutorial
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+            Cara pakai Tabel Live, hubungkan Google Sheets pribadi, &amp; tanya jawab kendala.
+          </div>
+        </div>
+        <button id="btnOpenTutorialMenu" class="btn btn-primary btn-sm" style="white-space:nowrap;">Buka Panduan</button>
+      </section>
+
+      <!-- Google Sheets Live Sync -->
+      <section class="card" id="sheetsSyncCard">
+        ${(() => {
+          const tut = getTutorialState();
+          const hasUrl = Boolean((state.settings.sheetsWebhookUrl || '').trim());
+          const pendingCount = Array.isArray(state.settings.sheetsPendingQueue) ? state.settings.sheetsPendingQueue.length : 0;
+          const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          const statusClass = !hasUrl ? '' : (isOffline ? 'offline' : (pendingCount > 0 ? 'pending' : 'connected'));
+          const statusText = !hasUrl
+            ? 'Belum terhubung'
+            : (isOffline ? 'Offline' : (pendingCount > 0 ? `Menunggu sinkronisasi (${pendingCount})` : 'Terhubung Live'));
+
+          return `
+            <div class="section-head" style="flex-wrap:wrap;gap:6px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="section-title">Sinkronisasi Google Sheets (Live)</span>
+                ${!tut.seenSheets ? '<span class="new-badge">Baru</span>' : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="status-pill ${statusClass}">${statusText}</span>
+                <button id="btnOpenSheetsTutorial" type="button" class="link-btn" style="font-size:12px;">Lihat Tutorial</button>
+              </div>
+            </div>
+
+            <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">
+              Data tersimpan langsung di <b>Google Drive pribadi masing-masing</b> (tidak dikirim ke server pengembang), sehingga data antar pengguna tetap privat dan tidak pernah tercampur.
+            </p>
+
+            ${hasUrl ? `
+              <div class="ai-status-box" style="margin-bottom:12px;">
+                <div style="font-weight:800;font-size:13px;">${esc(state.settings.sheetsSpreadsheetName || 'Spreadsheet Pribadi Terhubung')}</div>
+                <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">
+                  Sinkron terakhir: <b>${esc(formatLastSyncLabel(state.settings.sheetsLastSyncAt))}</b>
+                  ${pendingCount > 0 ? ` • Antrean pending: <b>${pendingCount}</b>` : ''}
+                </div>
+              </div>
+
+              <div class="setting-row" style="padding:4px 0 10px;border:none;">
+                <div>
+                  <div style="font-weight:700;font-size:13px">Auto-Sync Setiap Input Transaksi</div>
+                  <div style="font-size:11.5px;color:var(--text-muted)">Otomatis kirim saat tambah, edit, hapus, &amp; scan struk</div>
+                </div>
+                <button id="switchSheetsSync" class="switch ${state.settings.sheetsAutoSync ? 'on' : ''}" aria-label="Auto-Sync Google Sheets"></button>
+              </div>
+
+              <div class="btn-row" style="margin-bottom:8px;">
+                ${state.settings.sheetsSpreadsheetUrl
+                  ? `<a href="${esc(state.settings.sheetsSpreadsheetUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="width:100%;text-decoration:none;">Buka Spreadsheet Saya</a>`
+                  : `<button id="btnSyncAllSheets" class="btn btn-primary btn-sm" style="width:100%">Sync Ulang Semua</button>`}
+                <button id="btnSyncAllSheets2" class="btn btn-secondary btn-sm" style="width:100%">${pendingCount > 0 ? `Sync Antrean (${pendingCount})` : 'Sync Ulang Semua'}</button>
+              </div>
+
+              <div class="btn-row" style="margin-bottom:8px;">
+                <button id="btnToggleChangeSheetsUrl" type="button" class="btn btn-secondary btn-sm" style="width:100%">Ganti URL</button>
+                <button id="btnDisconnectSheets" type="button" class="btn btn-danger btn-sm" style="width:100%">Putuskan Koneksi</button>
+              </div>
+
+              <div id="sheetsUrlEditWrap" class="hidden" style="margin-top:8px;">
+                <div class="form-group">
+                  <label class="form-label" for="inputSheetsUrl">Web App URL Baru</label>
+                  <input id="inputSheetsUrl" type="url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(state.settings.sheetsWebhookUrl || '')}" />
+                </div>
+                <button id="btnSaveSheets" class="btn btn-primary btn-sm" style="width:100%">Simpan &amp; Sync</button>
+              </div>
+            ` : `
+              ${SHEET_TEMPLATE_COPY_URL ? `
+                <div class="stepper-card" style="padding:12px;margin-bottom:10px;">
+                  <div style="font-weight:800;font-size:13px;margin-bottom:6px;">Cara Mudah (Tanpa Salin Kode)</div>
+                  <ol style="margin:0 0 10px 18px;padding:0;font-size:12px;color:var(--text-muted);line-height:1.5;">
+                    <li>Ketuk <b>Buat Spreadsheet Baru</b> untuk menggandakan template ke Google Drive kamu.</li>
+                    <li>Buka <b>Extensions → Apps Script → Deploy → New deployment → Web app</b> (<i>Execute as:</i> <b>Me</b>, <i>Who has access:</i> <b>Anyone</b>).</li>
+                    <li>Tempel <b>Web App URL</b> di bawah lalu ketuk <b>Simpan &amp; Sync</b>.</li>
+                  </ol>
+                  <a href="${esc(SHEET_TEMPLATE_COPY_URL)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="width:100%;text-decoration:none;">Buat Spreadsheet Baru</a>
+                </div>
+              ` : ''}
+
+              <details class="accordion-box" ${!SHEET_TEMPLATE_COPY_URL ? 'open' : ''}>
+                <summary>Pasang manual di spreadsheet sendiri</summary>
+                <div class="accordion-body">
+                  <ol style="margin:0 0 10px 18px;padding:0;">
+                    <li>Buka <a href="https://sheets.new" target="_blank" rel="noopener" style="color:var(--primary);font-weight:700;">sheets.new</a> untuk membuat spreadsheet kosong (atau buka spreadsheet lama milikmu).</li>
+                    <li>Klik <b>Extensions → Apps Script</b>, hapus isi bawaan, lalu tempel kode hasil tombol <b>Salin Kode Script</b> di bawah.</li>
+                    <li>Klik <b>Deploy → New deployment → Web app</b> (<i>Execute as:</i> <b>Me</b>, <i>Who has access:</i> <b>Anyone</b>) → salin <b>Web App URL</b>.</li>
+                  </ol>
+                  <div class="btn-row">
+                    <a href="https://sheets.new" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="width:100%;text-decoration:none;">Buka sheets.new</a>
+                    <button id="btnCopyAppsScript" type="button" class="btn btn-secondary btn-sm" style="width:100%">Salin Kode Script</button>
+                  </div>
+                </div>
+              </details>
+
+              <div class="form-group" style="margin-top:10px;">
+                <label class="form-label" for="inputSheetsUrl">Tempel Web App URL (berakhiran /exec)</label>
+                <input id="inputSheetsUrl" type="url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec" value="" />
+              </div>
+              <button id="btnSaveSheets" class="btn btn-primary btn-sm" style="width:100%">Simpan &amp; Sync</button>
+            `}
+            <div id="sheetsSyncFeedback" style="font-size:12px;margin-top:8px;"></div>
+          `;
+        })()}
+      </section>
+
       <!-- PWA Install & Data Backup -->
       <section class="card">
         <div class="section-head"><span class="section-title">Aplikasi Mobile (PWA) &amp; Data</span></div>
@@ -961,7 +1480,7 @@
       state.transactions.unshift(newTx);
       selectedMonth = newTx.date.slice(0, 7);
       closeModal();
-      await persistAndRender();
+      await persistAndRender({ action: 'create', tx: newTx });
       showToast(`Pengeluaran ${formatIDR(amount)} berhasil direkap!`);
     };
   }
@@ -1152,11 +1671,13 @@
         const date = $('#txDate').value || todayISO();
         const notes = $('#txNotes').value.trim();
 
+        let syncOp = null;
         if (editTx) {
           Object.assign(editTx, { type, amount, category: type === 'transfer' ? 'transfer' : selectedCat, walletId, toWalletId, merchant, date, notes });
+          syncOp = { action: 'update', tx: editTx };
           showToast('Transaksi diperbarui.');
         } else {
-          state.transactions.unshift({
+          const newTx = {
             id: DB.uid('tx'),
             type,
             amount,
@@ -1170,12 +1691,14 @@
             items: [],
             source: 'manual',
             hasReceipt: false
-          });
+          };
+          state.transactions.unshift(newTx);
           selectedMonth = date.slice(0, 7);
+          syncOp = { action: 'create', tx: newTx };
           showToast(`${type === 'income' ? 'Pemasukan' : type === 'expense' ? 'Pengeluaran' : 'Transfer'} ${formatIDR(amount)} tersimpan!`);
         }
         closeModal();
-        await persistAndRender();
+        await persistAndRender(syncOp);
       };
     }
 
@@ -1275,7 +1798,7 @@
       state.transactions = state.transactions.filter((t) => t.id !== tx.id);
       if (tx.hasReceipt) await DB.deleteReceiptImage(tx.id);
       closeModal();
-      await persistAndRender();
+      await persistAndRender({ action: 'delete', id: tx.id });
       showToast('Transaksi dihapus.');
     };
   }
@@ -1533,7 +2056,7 @@
     const bill = state.recurring.find((r) => r.id === billId);
     if (!bill) return;
     bill.lastPaidMonth = selectedMonth;
-    state.transactions.unshift({
+    const newTx = {
       id: DB.uid('tx'),
       type: 'expense',
       amount: bill.amount,
@@ -1546,8 +2069,9 @@
       items: [],
       source: 'manual',
       hasReceipt: false
-    });
-    await persistAndRender();
+    };
+    state.transactions.unshift(newTx);
+    await persistAndRender({ action: 'create', tx: newTx });
     showToast(`Tagihan ${bill.name} dicatat lunas!`);
   }
 
@@ -1585,6 +2109,335 @@
     const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
     downloadFile(`StrukKu-${selectedMonth}.csv`, csv, 'text/csv;charset=utf-8;');
     showToast(`Export StrukKu-${selectedMonth}.csv berhasil!`);
+  }
+
+  function openLiveExcelModal() {
+    if (!getTutorialState().seenLiveTable) {
+      saveTutorialState({ seenLiveTable: true });
+    }
+    const txs = getMonthTransactions(selectedMonth);
+    const rows = buildSpreadsheetRows(txs);
+    const totalIn = txs.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const totalOut = txs.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+    const net = totalIn - totalOut;
+
+    openModal(`
+      <div class="sheet-header">
+        <div class="sheet-title">Tabel Rekapan Live (${esc(formatMonthLabel(selectedMonth))})</div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button id="btnLiveTableHelp" type="button" class="help-icon-btn" title="Cara Pakai Tabel Live" aria-label="Bantuan Tabel Live">?</button>
+          <button class="close-btn" id="btnCloseModal">&times;</button>
+        </div>
+      </div>
+      <div class="card" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;padding:10px 8px;margin-bottom:8px;">
+        <div>
+          <div style="font-size:11px;color:var(--text-muted)">Total Pemasukan</div>
+          <div style="font-size:13px;font-weight:800;color:var(--income)">+${formatIDR(totalIn)}</div>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--text-muted)">Total Pengeluaran</div>
+          <div style="font-size:13px;font-weight:800;color:var(--expense)">-${formatIDR(totalOut)}</div>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--text-muted)">Selisih</div>
+          <div style="font-size:13px;font-weight:800;color:${net >= 0 ? 'var(--primary)' : 'var(--expense)'}">${net >= 0 ? '+' : ''}${formatIDR(net)}</div>
+        </div>
+      </div>
+      ${rows.length === 0
+        ? '<div class="empty-state">Belum ada transaksi di bulan ini.</div>'
+        : `<div class="excel-table-wrap">
+            <table class="excel-table">
+              <thead>
+                <tr>
+                  <th>Tanggal</th><th>Jam</th><th>Tipe</th><th>Toko / Keterangan</th>
+                  <th>Kategori</th><th>Dompet</th><th>Nominal</th><th>Sumber</th><th>Catatan</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((r) => `
+                  <tr>
+                    <td>${esc(r[0])}</td>
+                    <td>${esc(r[1] || '-')}</td>
+                    <td>${esc(r[2])}</td>
+                    <td><b>${esc(r[3])}</b></td>
+                    <td>${esc(r[4])}</td>
+                    <td>${esc(r[5])}</td>
+                    <td style="font-weight:800;color:${r[6] < 0 ? 'var(--expense)' : 'var(--income)'}">${r[6] < 0 ? '-' : '+'}${formatIDR(Math.abs(r[6]))}</td>
+                    <td>${esc(r[7])}</td>
+                    <td>${esc(r[8] || '-')}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`}
+      <div class="btn-row">
+        <button id="btnModalExportCsv" class="btn btn-secondary">Download .CSV</button>
+        <button id="btnModalSyncSheets" class="btn btn-primary">${state.settings.sheetsWebhookUrl ? 'Sync ke Sheets' : 'Tutup'}</button>
+      </div>
+    `);
+
+    $('#btnCloseModal').onclick = closeModal;
+    $('#btnLiveTableHelp').onclick = () => openTutorialModal('live');
+    $('#btnModalExportCsv').onclick = exportCsv;
+    $('#btnModalSyncSheets').onclick = () => {
+      if (state.settings.sheetsWebhookUrl) syncAllToGoogleSheets(true);
+      else closeModal();
+    };
+  }
+
+  // ==================== IN-APP INTERACTIVE TUTORIAL MODAL ====================
+  function openTutorialModal(initialTab = 'live') {
+    let curTab = initialTab;
+    const saved = getTutorialState();
+    let sheetsMode = SHEET_TEMPLATE_COPY_URL ? (saved.sheetsMode || 'template') : 'manual';
+    let step = Math.min(4, Math.max(1, Number(saved.sheetsStep) || 1));
+
+    if (curTab === 'sheets' && !saved.seenSheets) {
+      saveTutorialState({ seenSheets: true });
+    }
+
+    function renderTutorial() {
+      const tut = getTutorialState();
+      const stepDone = Boolean(tut.completedSteps?.[`s_${sheetsMode}_${step}`]);
+
+      let bodyHtml = '';
+      if (curTab === 'live') {
+        bodyHtml = `
+          <div class="stepper-card">
+            <h3>Kapan Pakai Tabel Live vs Download CSV?</h3>
+            <p style="margin:0 0 10px;">
+              <b>Tabel Live</b> cocok untuk cek cepat rekapan bulanan bergaya Excel langsung di dalam aplikasi tanpa menumpuk file unduhan di HP.
+              Sedangkan <b>CSV</b> cocok jika kamu ingin mengunduh file arsip untuk dibuka offline di Excel komputer.
+            </p>
+            <div style="font-weight:800;font-size:13px;margin-bottom:6px;color:var(--text);">Cara Pakai (3 Langkah):</div>
+            <ol style="margin:0 0 12px 18px;padding:0;">
+              <li>Buka tab <b>Riwayat</b> di navigasi bawah.</li>
+              <li>Pilih bulan yang ingin dicek di bagian atas layar.</li>
+              <li>Ketuk tombol <b>Tabel Live</b> di sebelah tombol <b>CSV</b> untuk melihat seluruh kolom &amp; ringkasan total Pemasukan, Pengeluaran, dan Selisih.</li>
+            </ol>
+            <button id="btnTutOpenLiveNow" type="button" class="btn btn-primary btn-sm" style="width:100%">Buka Tabel Live Sekarang</button>
+          </div>
+        `;
+      } else if (curTab === 'sheets') {
+        let stepHtml = '';
+        if (step === 1) {
+          stepHtml = sheetsMode === 'template' && SHEET_TEMPLATE_COPY_URL
+            ? `
+              <h3>Langkah 1 — Siapkan Spreadsheet Pribadi</h3>
+              <p>Ketuk tombol di bawah untuk menggandakan template resmi StrukKu langsung ke Google Drive pribadimu. Format kolom, rumus total, dan skripnya sudah terpasang otomatis.</p>
+              <a href="${esc(SHEET_TEMPLATE_COPY_URL)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="width:100%;margin-top:8px;text-decoration:none;">Buat Spreadsheet Baru</a>
+            `
+            : `
+              <h3>Langkah 1 — Siapkan Spreadsheet Pribadi</h3>
+              <p>Buat spreadsheet kosong baru di Google Drive kamu lewat <b>sheets.new</b>, lalu salin kode Apps Script berikut agar Google Sheets bisa menerima data otomatis dari StrukKu.</p>
+              <div class="btn-row" style="margin-top:8px;">
+                <a href="https://sheets.new" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="width:100%;text-decoration:none;">Buka sheets.new</a>
+                <button id="btnTutCopyScript" type="button" class="btn btn-primary btn-sm" style="width:100%">Salin Kode Script</button>
+              </div>
+            `;
+        } else if (step === 2) {
+          stepHtml = `
+            <h3>Langkah 2 — Aktifkan Web App di Apps Script</h3>
+            <ol style="margin:6px 0 8px 18px;padding:0;">
+              <li>Di Google Sheets kamu, buka menu <b>Extensions → Apps Script</b>.</li>
+              ${sheetsMode === 'manual' || !SHEET_TEMPLATE_COPY_URL ? '<li>Hapus kode bawaan, tempel kode yang sudah disalin, lalu tekan simpan (ikon disket / <b>Ctrl+S</b>).</li>' : ''}
+              <li>Klik tombol biru <b>Deploy → New deployment</b>.</li>
+              <li>Pada ikon gerigi <i>Select type</i>, pilih <b>Web app</b>.</li>
+              <li>Atur <i>Execute as:</i> <b>Me</b> dan <i>Who has access:</i> <b>Anyone</b> → klik <b>Deploy</b>.</li>
+            </ol>
+            <div class="callout-note">
+              <b>Catatan Layar Izin Google:</b> Jika muncul peringatan <i>"Google hasn't verified this app"</i> / <i>"Aplikasi belum diverifikasi"</i>, itu <b>normal</b> karena skrip berjalan di akun Google kamu sendiri. Pilih <b>Advanced (Lanjutan) → Go to ... (unsafe) / Buka ...</b> lalu klik <b>Allow</b>.
+            </div>
+          `;
+        } else if (step === 3) {
+          stepHtml = `
+            <h3>Langkah 3 — Tempel Web App URL yang Benar</h3>
+            <p>Setelah klik <b>Deploy</b>, salin <b>Web App URL</b> (berakhiran <code>/exec</code>), bukan link browser spreadsheet kamu.</p>
+            <div class="url-compare">
+              <div class="url-example good"><b>✓ BENAR (Web App URL):</b><br/>https://script.google.com/macros/s/AKfycb.../exec</div>
+              <div class="url-example bad"><b>✗ SALAH (Link Spreadsheet Biasa):</b><br/>https://docs.google.com/spreadsheets/d/.../edit</div>
+            </div>
+            <button id="btnTutGoUrlInput" type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:6px;">Menuju Kolom Input URL</button>
+          `;
+        } else {
+          stepHtml = `
+            <h3>Langkah 4 — Penggunaan Sehari-hari &amp; Arti Status</h3>
+            <ul style="margin:6px 0 8px 18px;padding:0;">
+              <li>Setiap kali kamu <b>tambah, edit, hapus, atau scan struk</b>, data otomatis terkirim ke Google Sheets milikmu.</li>
+              <li>Ketuk <b>Buka Spreadsheet Saya</b> di tab Lainnya untuk langsung melihat rekapan di Google Sheets.</li>
+              <li><b>Arti Badge Status:</b> <i>Terhubung Live</i> (semua aman tersinkron), <i>Menunggu sinkronisasi</i> (ada antrean saat offline), <i>Offline</i> (perangkat tidak ada internet).</li>
+              <li>Gunakan <b>Sync Ulang Semua</b> jika ingin menyamakan seluruh riwayat ke spreadsheet kapan saja.</li>
+            </ul>
+          `;
+        }
+
+        bodyHtml = `
+          ${SHEET_TEMPLATE_COPY_URL ? `
+            <div class="seg-tabs" style="grid-template-columns:1fr 1fr;margin-bottom:12px;">
+              <button type="button" class="seg-tab ${sheetsMode === 'template' ? 'active' : ''}" data-tut-mode="template">Cara Mudah (Template)</button>
+              <button type="button" class="seg-tab ${sheetsMode === 'manual' ? 'active' : ''}" data-tut-mode="manual">Cara Manual (Salin Kode)</button>
+            </div>
+          ` : ''}
+
+          <div class="stepper-progress">
+            <span>Langkah ${step} dari 4</span>
+            <span>${sheetsMode === 'template' && SHEET_TEMPLATE_COPY_URL ? 'Mode Template' : 'Mode Manual'}</span>
+          </div>
+          <div class="stepper-dots">
+            ${[1, 2, 3, 4].map((n) => `<div class="stepper-dot ${n === step ? 'active' : (tut.completedSteps?.[`s_${sheetsMode}_${n}`] ? 'done' : '')}"></div>`).join('')}
+          </div>
+
+          <div class="stepper-card">
+            ${stepHtml}
+            <label class="check-done-row">
+              <input id="chkStepDone" type="checkbox" ${stepDone ? 'checked' : ''} />
+              <span>Tandai langkah ini selesai</span>
+            </label>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnStepPrev" type="button" class="btn btn-secondary btn-sm" ${step <= 1 ? 'disabled' : ''}>← Sebelumnya</button>
+            <button id="btnStepNext" type="button" class="btn btn-primary btn-sm">${step >= 4 ? 'Selesai ✓' : 'Berikutnya →'}</button>
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          <details class="accordion-box" open>
+            <summary>Data baru belum muncul di Google Sheets?</summary>
+            <div class="accordion-body">Cek koneksi internet di HP, tunggu beberapa detik karena sinkronisasi berjalan di latar belakang, atau masuk ke tab <b>Lainnya → Sync Ulang Semua</b>.</div>
+          </details>
+          <details class="accordion-box">
+            <summary>Muncul pesan URL tidak valid saat menyimpan?</summary>
+            <div class="accordion-body">Pastikan yang ditempel adalah <b>Web App URL</b> yang diawali <code>https://script.google.com/macros/s/...</code> dan berakhiran <code>/exec</code> dari hasil <i>Deploy → Web app</i>, bukan link <code>docs.google.com/spreadsheets</code>.</div>
+          </details>
+          <details class="accordion-box">
+            <summary>Apakah data saya aman dan tidak tercampur dengan orang lain?</summary>
+            <div class="accordion-body">Sangat aman. Spreadsheet tersimpan langsung di Google Drive pribadi masing-masing pengguna, bukan di server pengembang. Tidak ada pengguna lain yang bisa melihat data kamu.</div>
+          </details>
+          <details class="accordion-box">
+            <summary>Bagaimana jika ganti HP atau hapus cache browser?</summary>
+            <div class="accordion-body">Cukup tempel kembali <b>Web App URL</b> yang sama di perangkat baru (atau pulihkan file Backup JSON). Seluruh data yang sudah tersimpan di Google Sheets tetap utuh.</div>
+          </details>
+          <details class="accordion-box">
+            <summary>Apakah memutus koneksi menghapus transaksi saya?</summary>
+            <div class="accordion-body">Tidak. Memutus koneksi hanya menghentikan pengiriman otomatis dari StrukKu — semua transaksi lokal di aplikasi maupun isi spreadsheet tetap tersimpan aman.</div>
+          </details>
+        `;
+      }
+
+      const backdrop = $('#modalBackdrop');
+      const sheet = $('#modalSheet');
+      sheet.classList.add('tutorial-sheet');
+      sheet.innerHTML = `
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <div class="sheet-title">Panduan &amp; Tutorial StrukKu</div>
+          <button class="close-btn" id="btnCloseModal">&times;</button>
+        </div>
+
+        <div class="seg-tabs" style="margin-bottom:14px;">
+          <button type="button" class="seg-tab ${curTab === 'live' ? 'active' : ''}" data-tut-tab="live">Tabel Live</button>
+          <button type="button" class="seg-tab ${curTab === 'sheets' ? 'active' : ''}" data-tut-tab="sheets">Google Sheets</button>
+          <button type="button" class="seg-tab ${curTab === 'faq' ? 'active' : ''}" data-tut-tab="faq">Tanya Jawab</button>
+        </div>
+
+        ${bodyHtml}
+      `;
+      backdrop.classList.add('open');
+
+      $('#btnCloseModal').onclick = closeModal;
+      $$('[data-tut-tab]').forEach((b) => {
+        b.onclick = () => {
+          curTab = b.dataset.tutTab;
+          if (curTab === 'sheets' && !getTutorialState().seenSheets) {
+            saveTutorialState({ seenSheets: true });
+          }
+          renderTutorial();
+        };
+      });
+      $$('[data-tut-mode]').forEach((b) => {
+        b.onclick = () => {
+          sheetsMode = b.dataset.tutMode;
+          saveTutorialState({ sheetsMode });
+          renderTutorial();
+        };
+      });
+
+      const btnOpenLiveNow = $('#btnTutOpenLiveNow');
+      if (btnOpenLiveNow) {
+        btnOpenLiveNow.onclick = () => {
+          activeTab = 'history';
+          render();
+          openLiveExcelModal();
+        };
+      }
+
+      const btnTutCopy = $('#btnTutCopyScript');
+      if (btnTutCopy) {
+        btnTutCopy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+            showToast('Kode Apps Script berhasil disalin!');
+          } catch {
+            showToast('Gagal menyalin otomatis. Salin dari tab Lainnya.');
+          }
+        };
+      }
+
+      const btnGoUrl = $('#btnTutGoUrlInput');
+      if (btnGoUrl) {
+        btnGoUrl.onclick = () => {
+          closeModal();
+          activeTab = 'settings';
+          render();
+          setTimeout(() => {
+            const editWrap = $('#sheetsUrlEditWrap');
+            if (editWrap) editWrap.classList.remove('hidden');
+            const inp = $('#inputSheetsUrl');
+            if (inp) {
+              inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              inp.focus();
+            }
+          }, 80);
+        };
+      }
+
+      const chkDone = $('#chkStepDone');
+      if (chkDone) {
+        chkDone.onchange = () => {
+          const cur = getTutorialState();
+          const completedSteps = { ...(cur.completedSteps || {}), [`s_${sheetsMode}_${step}`]: chkDone.checked };
+          saveTutorialState({ completedSteps });
+          renderTutorial();
+        };
+      }
+
+      const btnPrev = $('#btnStepPrev');
+      if (btnPrev) {
+        btnPrev.onclick = () => {
+          if (step > 1) {
+            step--;
+            saveTutorialState({ sheetsStep: step });
+            renderTutorial();
+          }
+        };
+      }
+
+      const btnNext = $('#btnStepNext');
+      if (btnNext) {
+        btnNext.onclick = () => {
+          if (step < 4) {
+            step++;
+            saveTutorialState({ sheetsStep: step });
+            renderTutorial();
+          } else {
+            closeModal();
+            render();
+          }
+        };
+      }
+    }
+
+    renderTutorial();
   }
 
   // ==================== INSTALL, SHARE & ONBOARDING MODALS ====================
@@ -1891,6 +2744,8 @@
         render();
       };
     }
+    const btnLiveExcel = $('#btnLiveExcel');
+    if (btnLiveExcel) btnLiveExcel.onclick = openLiveExcelModal;
     const btnCsv = $('#btnExportCsv');
     if (btnCsv) btnCsv.onclick = exportCsv;
 
@@ -1973,6 +2828,90 @@
         await persistAndRender();
       };
     }
+    const btnOpenTutorialMenu = $('#btnOpenTutorialMenu');
+    if (btnOpenTutorialMenu) btnOpenTutorialMenu.onclick = () => openTutorialModal('live');
+
+    const btnOpenSheetsTutorial = $('#btnOpenSheetsTutorial');
+    if (btnOpenSheetsTutorial) {
+      btnOpenSheetsTutorial.onclick = () => {
+        saveTutorialState({ seenSheets: true });
+        openTutorialModal('sheets');
+      };
+    }
+
+    const swSheets = $('#switchSheetsSync');
+    if (swSheets) {
+      swSheets.onclick = async () => {
+        state.settings.sheetsAutoSync = !state.settings.sheetsAutoSync;
+        await persistAndRender();
+      };
+    }
+    const btnToggleChangeUrl = $('#btnToggleChangeSheetsUrl');
+    if (btnToggleChangeUrl) {
+      btnToggleChangeUrl.onclick = () => {
+        const wrap = $('#sheetsUrlEditWrap');
+        if (wrap) wrap.classList.toggle('hidden');
+      };
+    }
+    const btnDisconnectSheets = $('#btnDisconnectSheets');
+    if (btnDisconnectSheets) {
+      btnDisconnectSheets.onclick = async () => {
+        if (!confirm('Putuskan koneksi Google Sheets? Data lokal di StrukKu maupun isi spreadsheet tidak akan terhapus.')) return;
+        state.settings.sheetsWebhookUrl = '';
+        state.settings.sheetsSpreadsheetUrl = '';
+        state.settings.sheetsSpreadsheetName = '';
+        state.settings.sheetsLastSyncAt = '';
+        state.settings.sheetsPendingQueue = [];
+        await persistAndRender();
+        showToast('Koneksi Google Sheets diputus.');
+      };
+    }
+    const btnSyncAll1 = $('#btnSyncAllSheets');
+    if (btnSyncAll1) btnSyncAll1.onclick = () => syncAllToGoogleSheets(true);
+    const btnSyncAll2 = $('#btnSyncAllSheets2');
+    if (btnSyncAll2) btnSyncAll2.onclick = () => syncAllToGoogleSheets(true);
+
+    const btnSaveSheets = $('#btnSaveSheets');
+    if (btnSaveSheets) {
+      btnSaveSheets.onclick = async () => {
+        const rawUrl = ($('#inputSheetsUrl')?.value || '').trim();
+        const fbEl = $('#sheetsSyncFeedback');
+        const check = validateSheetsWebAppUrl(rawUrl);
+        if (!check.ok) {
+          if (fbEl) {
+            fbEl.style.color = 'var(--expense)';
+            fbEl.textContent = check.message;
+          }
+          showToast(check.message);
+          return;
+        }
+        if (fbEl) {
+          fbEl.style.color = 'var(--text-muted)';
+          fbEl.textContent = 'Menghubungkan & menyinkronkan data ke Google Sheets...';
+        }
+        state.settings.sheetsWebhookUrl = check.url;
+        state.settings.sheetsAutoSync = true;
+        saveTutorialState({ seenSheets: true });
+        await DB.saveState(state);
+        const ok = await syncAllToGoogleSheets(true);
+        if (!ok && fbEl) {
+          fbEl.style.color = 'var(--expense)';
+          fbEl.textContent = 'URL tersimpan, namun sinkronisasi gagal. Pastikan akses Web App diatur ke "Anyone" dan internet aktif.';
+        }
+      };
+    }
+    const btnCopyScript = $('#btnCopyAppsScript');
+    if (btnCopyScript) {
+      btnCopyScript.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+          showToast('Kode Apps Script berhasil disalin!');
+        } catch {
+          showToast('Gagal menyalin otomatis. Coba izinkan akses clipboard.');
+        }
+      };
+    }
+
     const btnInstall = $('#btnInstallPwa');
     if (btnInstall) {
       btnInstall.onclick = triggerInstallPwa;
@@ -2111,6 +3050,14 @@
       showToast('StrukKu berhasil terpasang di layar utama!');
       render();
     });
+
+    // Flush pending Google Sheets offline queue on reconnect & startup
+    window.addEventListener('online', () => {
+      flushPendingSheetsQueue(true);
+    });
+    if (state.settings.sheetsWebhookUrl && Array.isArray(state.settings.sheetsPendingQueue) && state.settings.sheetsPendingQueue.length > 0) {
+      flushPendingSheetsQueue(false);
+    }
 
     // Register Service Worker (when served over HTTP/HTTPS)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

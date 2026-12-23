@@ -127,6 +127,12 @@
         darkMode: false,
         hideBalances: false,
         onboardingDone: false,
+        sheetsWebhookUrl: '',
+        sheetsAutoSync: true,
+        sheetsSpreadsheetUrl: '',
+        sheetsSpreadsheetName: '',
+        sheetsLastSyncAt: '',
+        sheetsPendingQueue: [],
         userName: 'Pengguna'
       },
       wallets: JSON.parse(JSON.stringify(DEFAULT_WALLETS)),
@@ -295,6 +301,12 @@
             darkMode: false,
             hideBalances: false,
             onboardingDone: true,
+            sheetsWebhookUrl: '',
+            sheetsAutoSync: true,
+            sheetsSpreadsheetUrl: '',
+            sheetsSpreadsheetName: '',
+            sheetsLastSyncAt: '',
+            sheetsPendingQueue: [],
             userName: 'Pengguna'
           },
       wallets: DEFAULT_WALLETS.map((w) => ({ ...w, initialBalance: 0 })),
@@ -331,6 +343,12 @@
           darkMode: false,
           hideBalances: false,
           onboardingDone: true,
+          sheetsWebhookUrl: '',
+          sheetsAutoSync: true,
+          sheetsSpreadsheetUrl: '',
+          sheetsSpreadsheetName: '',
+          sheetsLastSyncAt: '',
+          sheetsPendingQueue: [],
           userName: 'Pengguna'
         },
         state.settings || {}
