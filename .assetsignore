@@ -1,0 +1,14 @@
+worker.js
+wrangler.jsonc
+netlify.toml
+.gitignore
+.assetsignore
+README.md
+PANDUAN-DEPLOY-DAN-APK.md
+Jalankan-StrukKu.bat
+start-server.ps1
+functions/
+netlify/
+server/
+google-apps-script/
+.git/
