@@ -581,9 +581,20 @@ function doPost(e) {
     $('#modalSheet').classList.remove('tutorial-sheet');
   }
 
+  function syncAndroidWidgetBalance() {
+    try {
+      if (global.StrukKuAndroid && typeof global.StrukKuAndroid.updateBalance === 'function' && state) {
+        const balances = DB.computeWalletBalances(state);
+        const total = Object.values(balances).reduce((s, v) => s + v, 0);
+        global.StrukKuAndroid.updateBalance(formatMoney(total));
+      }
+    } catch {}
+  }
+
   // ==================== RENDER VIEWS ====================
   function render() {
     updateHeader();
+    syncAndroidWidgetBalance();
     const main = $('#appMain');
     const navEl = $('.bottom-nav');
     if (widgetMode.active) {

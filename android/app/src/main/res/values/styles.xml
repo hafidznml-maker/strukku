@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.StrukKu" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#064e3b</item>
+        <item name="android:navigationBarColor">#0b1120</item>
+    </style>
+</resources>
