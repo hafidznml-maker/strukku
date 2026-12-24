@@ -39,16 +39,22 @@
   ],
   "shortcuts": [
     {
-      "name": "Scan Struk",
-      "short_name": "Scan",
-      "description": "Foto struk belanja untuk rekap pengeluaran otomatis",
-      "url": "./index.html#scan"
+      "name": "Catat Pengeluaran",
+      "short_name": "Pengeluaran",
+      "description": "Catat pengeluaran cepat tanpa membuka dashboard penuh",
+      "url": "./index.html?action=catat&type=pengeluaran"
     },
     {
       "name": "Catat Pemasukan",
       "short_name": "Pemasukan",
-      "description": "Input pemasukan cepat",
-      "url": "./index.html#income"
+      "description": "Catat pemasukan cepat tanpa membuka dashboard penuh",
+      "url": "./index.html?action=catat&type=pemasukan"
+    },
+    {
+      "name": "Scan Struk",
+      "short_name": "Scan Struk",
+      "description": "Foto struk belanja untuk rekap pengeluaran otomatis",
+      "url": "./index.html?action=scan"
     }
   ]
 }

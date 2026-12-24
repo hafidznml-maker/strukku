@@ -6,6 +6,7 @@
  */
 
 var SHEET_NAME = 'Transaksi StrukKu';
+var WALLET_SHEET_NAME = 'Dompet';
 var HEADERS = [
   'ID Transaksi',
   'Tanggal',
@@ -18,6 +19,7 @@ var HEADERS = [
   'Sumber',
   'Catatan'
 ];
+var WALLET_HEADERS = ['ID Dompet', 'Nama Dompet', 'Jenis', 'Saldo Awal (Rp)'];
 
 function getOrCreateSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -34,13 +36,44 @@ function getOrCreateSheet_() {
   return { ss: ss, sheet: sheet };
 }
 
+function syncWalletsSheet_(ss, wallets) {
+  if (!Array.isArray(wallets)) return;
+  var wSheet = ss.getSheetByName(WALLET_SHEET_NAME);
+  if (!wSheet) {
+    wSheet = ss.insertSheet(WALLET_SHEET_NAME);
+  }
+  wSheet.clearContents();
+  wSheet.getRange('A1:B1').setValues([['Total Saldo Awal', '=SUM(D4:D)']]);
+  wSheet.getRange('A1:B1').setFontWeight('bold').setBackground('#ecfdf5');
+  wSheet.getRange('B1').setNumberFormat('#,##0');
+
+  wSheet.getRange(3, 1, 1, WALLET_HEADERS.length).setValues([WALLET_HEADERS]);
+  wSheet.getRange(3, 1, 1, WALLET_HEADERS.length).setFontWeight('bold').setBackground('#059669').setFontColor('#ffffff');
+  wSheet.setFrozenRows(3);
+
+  if (wallets.length > 0) {
+    var rows = [];
+    for (var i = 0; i < wallets.length; i++) {
+      var w = wallets[i] || {};
+      rows.push([
+        String(w.id || ''),
+        String(w.name || ''),
+        String(w.type || ''),
+        Number(w.initialBalance) || 0
+      ]);
+    }
+    wSheet.getRange(4, 1, rows.length, WALLET_HEADERS.length).setValues(rows);
+    wSheet.getRange(4, 4, rows.length, 1).setNumberFormat('#,##0');
+  }
+}
+
 function ensureStructure_(sheet) {
   var hRange = sheet.getRange(3, 1, 1, HEADERS.length);
   var curHeaders = hRange.getValues()[0];
   var needsSetup = curHeaders[0] !== HEADERS[0] || curHeaders[7] !== HEADERS[7];
 
   if (needsSetup) {
-    // Baris 1: Ringkasan otomatis berbasis rumus spreadsheet
+    // Baris 1: Ringkasan otomatis berbasis rumus spreadsheet (Saldo Awal tidak dihitung sebagai Pemasukan)
     sheet.getRange('A1:H1').setValues([[
       'Total Pemasukan',
       '=SUMIF(D4:D,"Pemasukan",H4:H)',
@@ -126,6 +159,16 @@ function doPost(e) {
       });
     }
 
+    if (action === 'sync_wallets') {
+      syncWalletsSheet_(ss, payload.wallets || []);
+      return jsonOut_({
+        ok: true,
+        action: 'sync_wallets',
+        spreadsheetUrl: ss.getUrl(),
+        spreadsheetName: ss.getName()
+      });
+    }
+
     if (action === 'create' || action === 'update') {
       var rowObj = payload.row || {};
       var id = String(rowObj.id || '').trim();
@@ -186,6 +229,10 @@ function doPost(e) {
       var startRow = Math.max(4, sheet.getLastRow() + 1);
       sheet.getRange(startRow, 1, toAppend.length, HEADERS.length).setValues(toAppend);
       sheet.getRange(startRow, 8, toAppend.length, 1).setNumberFormat('#,##0');
+    }
+
+    if (Array.isArray(payload.wallets)) {
+      syncWalletsSheet_(ss, payload.wallets);
     }
 
     return jsonOut_({
