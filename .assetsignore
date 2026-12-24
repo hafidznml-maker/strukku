@@ -11,4 +11,6 @@ functions/
 netlify/
 server/
 google-apps-script/
+android/
+.github/
 .git/
